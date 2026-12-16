@@ -1,0 +1,31 @@
+# 应急响应样本 - 混合 defang IOC 测试
+# 来源：模拟钓鱼邮件 + webshell 日志 + 挖矿告警
+
+1. 挖矿木马外连矿池地址：
+   hxxp://pool[.]minexmr[.]com:3333
+   补充域名: stratum[dot]supportxmr[.]com
+   样本hash: e99a18c428cb38d5f260853678922e03abd8334f8f7e4c7e8e6e3f02d1a2b3c4
+
+2. webshell 回连 C2：
+   hxxps://185[.]118[.]149[.]78/c2/gate.php
+   backup: http[:]//103.27.108.12:8080/upload
+
+3. 恶意邮件附件来源 IP（直接：
+   203.0.113.45  )
+   defensively listed: 198(.)51(.)100(.)23
+
+4. 可疑 URL 样本：
+   http://malware.example.org/payload.bin?token=abc123
+   hxxp://c2[.]baddomain[.]info/a/b/c.html#frag
+
+5. 已知矿工哈希（sha256）：
+   a4d1e6c0f8e23b8b6aa8d89a0e3c5c7d7e9b1f2a4c6d8e0f2a4b6c8d0e2f4a6
+   纯十六进制干扰（非IOC）:
+   deadbeefdeadbeefdeadbeefdeadbeef
+
+6. 可疑域名变体：
+   update(.)windows-check[.]com
+   download[at]backup-cloud(.)net
+   sub.domain.nested.deep[.]org
+   单个点结尾测误提取: this-is-not-ioc.
+
