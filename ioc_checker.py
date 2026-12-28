@@ -6,17 +6,18 @@ import argparse
 import re
 import time 
 import base64
+import ipaddress
 from dotenv import load_dotenv
 
 class IOCChecker():
     def __init__(self,file,iocsave="ioc.txt",save="summary.txt",nofree=0,append=0):
-        #1.环境变量密钥加载
+        #环境变量密钥加载
         load_dotenv()
         VT_API_KEY=os.environ.get("VT_API_KEY")
         if not VT_API_KEY:
             print("未配置 VT_API_KEY，请检查 .env")
             sys.exit(1)
-        #2.变量设置
+        #变量设置
         self.file=file
         self.savefile=save
         self.iocfile=iocsave
@@ -24,12 +25,12 @@ class IOCChecker():
         self.nofreeflag = bool(nofree) 
         self.limitcount=0 #免费API限速
         self.headers={"x-apikey":VT_API_KEY}#API请求header
-        #3.IOC集合
+        #IOC集合
         self.ips=set()
         self.urls=set()
         self.sha256s=set()
         self.domains=set()
-        #4.保存文件初始覆盖
+        #保存文件初始覆盖
         if not self.appendflag:
             with open(self.savefile,"w") as f:
                 pass
@@ -75,6 +76,24 @@ class IOCChecker():
         for res in result:
             set_name.add(res) 
 
+    def check_ioc(self):
+        """对正则提取到的ioc做过滤处理"""
+        #IP内网判断
+        self.ips = {ipaddress.ip_address(s) for s in self.ips}
+        self.ips = {ip for ip in self.ips if not ip.is_private}
+
+        #域名TLD判断
+        try:
+            with open("tld.txt","r",encoding="utf-8") as f:
+                tld_list=[]
+                for line in f:
+                    tld_list.append(line.strip().lower())   #统一小写
+                self.domains={domain for domain in self.domains if domain.rsplit(".", 1)[-1].lower() in tld_list}
+        except FileNotFoundError:
+            print("tld.txt白名单文件未找到 已跳过域名IOC过滤")
+            return
+
+
     def get_ioc(self):
         """获取文件中的IOC"""
         ipsegment=r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)" #0-255 (250-255 200-249 100-199 0-99) 
@@ -91,17 +110,21 @@ class IOCChecker():
         try:
             with open(self.file,'r',encoding='utf-8') as f:
                 for line in f:
-                    #1.refang替换
+                    #refang替换
                     fangline=self.refang(line)
-                    #2.正则匹配提取IOC
+                    #正则匹配提取IOC
                     self.load_ioc(ip_re,fangline,self.ips)
                     self.load_ioc(sha256_re,fangline,self.sha256s)
                     self.load_ioc(domain_re,fangline,self.domains)
                     self.load_ioc(url_re,fangline,self.urls)
-            #3.无IOC退出
+            #无IOC退出
             if not self.ips and not self.sha256s and not self.domains and not self.urls: # not>and>or
                 print("未找到IOC 程序已退出")
                 sys.exit(1)
+
+            #IOC检查过滤
+            self.check_ioc()
+
             print(f"提取到{len(self.domains)}个域名")
             print(f"提取到{len(self.sha256s)}个哈希")
             print(f"提取到{len(self.ips)}个ip")
@@ -155,7 +178,7 @@ class IOCChecker():
     def send_set(self,set_name:set,ioc_category,url_flag=False):
         """遍历集合里的内容发送"""
         baseurl="https://www.virustotal.com/api/v3"
-        #1.遍历集合发请求
+        #遍历集合发请求
         for ioc in set_name:
             if url_flag: #url做base64处理
                 base64ioc=base64.urlsafe_b64encode(ioc.encode()).decode().rstrip("=")
@@ -163,45 +186,46 @@ class IOCChecker():
             else:
                 res=self.query(url=f"{baseurl}/{ioc_category}/{ioc}")
 
-        #2.异常处理
+        #异常处理
             if res is None:
                 self.save_print(f"ioc:{ioc}")
                 self.save_print("请求失败，已跳过")
                 continue
             if res.status_code == 404:
                 self.save_print(f"ioc:{ioc}")
+                print(f"{res.text}")
                 self.save_print("VT库无信息")
                 continue
             elif res.status_code != 200:
                 self.save_print(f"ioc:{ioc}")
-                self.save_print(f"扫描时出现异常 HTTP状态码:{res.status_code}")
+                self.save_print(f"扫描时出现异常 HTTP状态码:{res.status_code} {res.text}")
                 continue
 
-        #3.结果保存打印
+        #结果保存打印
             stats = res.json()["data"]["attributes"]["last_analysis_stats"]
             self.save_print(f"ioc:{ioc}")
             self.save_print(f"恶意={stats['malicious']}  可疑={stats['suspicious']}  无害={stats['undetected']}")
 
     def api_check(self):
         """发送API请求获取结果"""
-        #1.哈希
+        #哈希
         self.send_set(self.sha256s,"files")
-        #2.IP
+        #IP
         self.send_set(self.ips,"ip_address")
-        #3.域名
+        #域名
         self.send_set(self.domains,"domains")
-        #4.url
+        #url
         self.send_set(self.urls,"urls")
 
     def main(self):
         print("开始运行")
-        #1.获取IOC
+        #获取IOC
         self.get_ioc()
-        #2.API查询
+        #API查询
         self.api_check()
         print("运行已结束")
         print(f"查询结果已保存到{self.savefile}")
-        #3.IOC保存
+        #IOC保存
         self.save_ioc()
 
 if __name__=="__main__":

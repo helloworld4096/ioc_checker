@@ -29,3 +29,6 @@
    sub.domain.nested.deep[.]org
    单个点结尾测误提取: this-is-not-ioc.
 
+7. 内网IP过滤测试
+127.0.0.1
+192.168.1.1
